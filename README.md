@@ -179,6 +179,11 @@ are the Hermes dashboard's own (`fastapi`, `httpx`); the desktop half has no bui
 Live Voice implementation and the protocol documentation are included here for reference and
 integration work.
 
+Named profiles are discovered under the Hermes root's `profiles/` directory:
+`~/.hermes/profiles/` by default, or under a custom `HERMES_HOME`. When
+`HERMES_HOME` points to a profile in `profiles/`, its sibling profiles remain
+available.
+
 ## Changelog
 
 - **0.2.6** — the plugin no longer holds, refreshes or rewrites a Codex token ([#20](https://github.com/Synero/hermes-live-voice/issues/20)). On the ChatGPT-subscription lane Hermes signs the Realtime client-secret request itself (`credentialed_provider_request`, NousResearch/hermes-agent#136117) with its own locked refresh, the plan usage panel reads Hermes's read-only `fetch_account_usage`, and "Sign out" no longer deletes `~/.codex/auth.json` (it points at `hermes auth logout openai-codex`). The bundled `talk_auth` is pinned in-process so an installed `hermes-talk` cannot add a second refresher. `plugin.yaml` now declares `requires_auth: [openai-codex]` and needs Hermes `>=0.21.7`. API-key lanes and the gpt-live-1 app-server lane are unchanged. **Why it matters:** Codex refresh tokens are single-use, so two refreshers racing signed users out of Hermes and the Codex CLI.

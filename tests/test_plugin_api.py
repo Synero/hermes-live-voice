@@ -109,6 +109,113 @@ def test_vendored_bundle_imports_without_hermes_talk(tmp_path):
     assert Path(payload["talk_auth"]).resolve().is_relative_to(Path(payload["vendor"]).resolve()), payload
 
 
+@pytest.mark.parametrize(
+    "home_kind", ["default", "default-profile", "custom", "profile", "host-root", "older-host"]
+)
+def test_profile_resolution_uses_hermes_root(tmp_path, home_kind):
+    user_home = tmp_path / "user"
+    root = user_home / ".hermes" if home_kind.startswith("default") else tmp_path / "custom"
+    profiles = root / "profiles"
+    zoe = profiles / "zoe"
+    zoe.mkdir(parents=True)
+    (zoe / "SOUL.md").write_text("# Zoe", encoding="utf-8")
+    target = tmp_path / "linked-bot"
+    target.mkdir()
+    (target / "SOUL.md").write_text("# Linked", encoding="utf-8")
+    (profiles / "linked").symlink_to(target, target_is_directory=True)
+    (profiles / "no-soul").mkdir()
+
+    env = dict(os.environ, HOME=str(user_home), PYTHONPATH="")
+    env.pop("HERMES_HOME", None)
+    if home_kind == "custom":
+        env["HERMES_HOME"] = str(root)
+    elif home_kind in ("default-profile", "profile"):
+        env["HERMES_HOME"] = str(zoe)
+    script = textwrap.dedent(f"""
+        import importlib.util, json, sys, types
+        sys.modules["httpx"] = types.ModuleType("httpx")
+        if {home_kind == "host-root"!r}:
+            constants = types.ModuleType("hermes_constants")
+            constants.get_default_hermes_root = lambda: {str(root)!r}
+            constants.get_hermes_home = lambda: {str(tmp_path / "other")!r}
+            sys.modules["hermes_constants"] = constants
+        elif {home_kind == "older-host"!r}:
+            constants = types.ModuleType("hermes_constants")
+            constants.get_hermes_home = lambda: {str(zoe)!r}
+            sys.modules["hermes_constants"] = constants
+        spec = importlib.util.spec_from_file_location("plugin_api", {str(PLUGIN_API)!r})
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        names = ["zoe", "linked", "no-soul", "missing", "../zoe",
+                 "zoe/other", "", "a" * 65]
+        def home(name):
+            path = mod._profile_home(name)
+            return str(path) if path else None
+        print(json.dumps({{
+            "bots": mod._list_bots(),
+            "homes": {{name: home(name) for name in names}},
+        }}))
+    """)
+    result = subprocess.run([sys.executable, "-S", "-c", script], env=env,
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    result = json.loads(result.stdout)
+    assert result["bots"] == ["linked", "zoe"]
+    assert result["homes"] == {
+        "zoe": str(zoe.resolve()),
+        "linked": str(target.resolve()),
+        "no-soul": str((profiles / "no-soul").resolve()),
+        "missing": None,
+        "../zoe": None,
+        "zoe/other": None,
+        "": None,
+        "a" * 65: None,
+    }
+
+
+def test_named_profile_session_validation_and_mint(tmp_path):
+    from fastapi import HTTPException
+
+    profile_root = tmp_path / "profiles"
+    zoe = profile_root / "zoe"
+    zoe.mkdir(parents=True)
+    home_ns = load_unit(PLUGIN_API, "_profile_home")
+    home_ns.update(re=re, _PROFILES_ROOT=profile_root)
+    config = SimpleNamespace(get_hermes_home=lambda: tmp_path)
+    ns = load_unit(PLUGIN_API, "create_session")
+    ns.update(
+        _MINT_LOCK=threading.Lock(),
+        _resolve_voice=lambda _: "marin",
+        _profile_home=home_ns["_profile_home"],
+        _bot_display_name=lambda p: p,
+        talk_config=config,
+        HTTPException=HTTPException,
+    )
+
+    def mint(profile, voice, allow_chat, language):
+        assert profile == "zoe"
+        assert config.get_hermes_home() == zoe.resolve()
+        return SimpleNamespace(to_wire=lambda: {}), SimpleNamespace(source="stub")
+
+    ns["_mint_for"] = mint
+
+    class Request:
+        def __init__(self, profile):
+            self.profile = profile
+
+        async def json(self):
+            return {"profile": self.profile}
+
+    response = asyncio.run(ns["create_session"](Request("zoe")))
+    assert response["ok"] and response["profile"] == "zoe"
+    assert config.get_hermes_home() == tmp_path
+    for profile in ("missing", "../zoe"):
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(ns["create_session"](Request(profile)))
+        assert exc.value.status_code == 400
+        assert exc.value.detail == f"perfil '{profile}' no existe"
+
+
 def test_create_session_concurrent_mints_do_not_deadlock():
     """#3: two concurrent /session mints must complete; the lock lives inside the worker.
 
