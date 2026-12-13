@@ -914,10 +914,25 @@ def _codex_binary() -> str | None:
     return None
 
 
+def _codex_auth_stamp() -> tuple[int, int] | None:
+    try:
+        st = _codex_auth_path().stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
 def _cl_ensure() -> None:
     proc = _CL["proc"]
     if proc is not None and proc.poll() is None:
-        return
+        # The app-server caches the ChatGPT login it started with and its realtime
+        # path does not reload it, so a new `codex login` (from the panel or a
+        # terminal) would keep failing with token_revoked until the process is
+        # recycled (#28). Restart it when auth.json changed since it was spawned.
+        if _CL.get("auth_stamp") == _codex_auth_stamp():
+            return
+        _log.info("talk-desktop: Codex login changed, restarting the codex app-server")
+        _terminate(proc)
     binary = _codex_binary()
     if not binary:
         raise RuntimeError("codex no encontrado (PATH del servicio sin ~/.npm-global/bin)")
@@ -940,6 +955,7 @@ def _cl_ensure() -> None:
     threading.Thread(target=_cl_reader, args=(proc,), daemon=True).start()
     _cl_request("initialize", {"clientInfo": {"name": "hermes-talk-desktop", "version": "1.0"},
                                "capabilities": {"experimentalApi": True}}, timeout=25)
+    _CL["auth_stamp"] = _codex_auth_stamp()
 
 
 def _codexlive_persona(profile: str | None, language: str = "en") -> str:

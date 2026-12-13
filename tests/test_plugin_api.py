@@ -542,3 +542,54 @@ def test_bot_picker_lists_only_profiles_that_enable_the_plugin(tmp_path):
     ns = _bots_ns(tmp_path)
     assert ns["_list_bots"]() == ["on"]
     assert ns["_bots_missing_plugin"]() == ["bare", "broken", "off", "vetoed"]
+
+
+def test_app_server_restarts_after_codex_login_changes(tmp_path):
+    """#28: a running app-server keeps the login it started with; a new login must recycle it."""
+    auth = tmp_path / "auth.json"
+    auth.write_text('{"tokens": "old"}', encoding="utf-8")
+    spawned, terminated = [], []
+
+    class FakeProc:
+        def __init__(self, *args, **kwargs):
+            self.alive = True
+            spawned.append(self)
+
+        def poll(self):
+            return None if self.alive else 0
+
+    def terminate(proc):
+        proc.alive = False
+        terminated.append(proc)
+
+    stamp = load_unit(PLUGIN_API, "_codex_auth_stamp")
+    stamp.update(_codex_auth_path=lambda: auth)
+    ns = load_unit(PLUGIN_API, "_cl_ensure")
+    state = {"proc": None, "notifs": [], "seq": 0, "thread_id": None}
+    ns.update(
+        _CL=state,
+        _codex_auth_stamp=stamp["_codex_auth_stamp"],
+        _codex_binary=lambda: "/usr/bin/codex",
+        _terminate=terminate,
+        _cl_request=lambda *a, **k: {},
+        _cl_reader=lambda proc: None,
+        _log=SimpleNamespace(info=lambda *a, **k: None),
+        os=os,
+        Path=Path,
+        subprocess=SimpleNamespace(Popen=FakeProc, PIPE=-1, DEVNULL=-3),
+        threading=SimpleNamespace(Thread=lambda target, args, daemon: SimpleNamespace(start=lambda: None)),
+    )
+
+    ns["_cl_ensure"]()
+    ns["_cl_ensure"]()
+    assert len(spawned) == 1 and not terminated, "an unchanged login must reuse the running app-server"
+
+    state["thread_id"] = "thread-1"
+    auth.write_text('{"tokens": "new login"}', encoding="utf-8")
+    ns["_cl_ensure"]()
+    assert terminated == [spawned[0]]
+    assert len(spawned) == 2 and state["proc"] is spawned[1]
+    assert state["thread_id"] is None
+
+    ns["_cl_ensure"]()
+    assert len(spawned) == 2
