@@ -85,7 +85,17 @@ except ImportError:  # pragma: no cover
 router = APIRouter() if APIRouter else None
 _log = logging.getLogger("hermes.plugins.talk-desktop")
 
-_PROFILES_ROOT = Path.home() / ".hermes" / "profiles"
+try:
+    from hermes_constants import get_default_hermes_root
+except ImportError:
+    # Older hosts and the standalone bundle only expose the current home.
+    _home = talk_config.get_hermes_home()
+    _root = _home.parent.parent if _home.parent.name == "profiles" else _home
+else:
+    _root = Path(get_default_hermes_root())
+
+# Capture the process root before session minting temporarily overrides the home.
+_PROFILES_ROOT = _root / "profiles"
 _MINT_LOCK = threading.Lock()
 
 
