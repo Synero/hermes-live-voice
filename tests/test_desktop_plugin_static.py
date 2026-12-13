@@ -299,14 +299,15 @@ def _backend_hint_js(src: str) -> str:
 
 def test_backend_hint_keeps_upstream_404_detail_and_explains_bare_status():
     """#22: an upstream Codex 404 quoted in a 502 detail must not be relabelled as
-    'backend not loaded'; the dashboard's bare 405/404 still is; #23: 'Plugin not found'
+    'backend not loaded' but explained as a plan without Live Voice, detail kept;
+    the dashboard's bare 405/404 still is 'backend not loaded'; #23: 'Plugin not found'
     (per-profile gate) gets its own actionable message."""
     if shutil.which("node") is None:
         pytest.skip("node not installed")
     js = _backend_hint_js(_src()) + r"""
 const assert = require('node:assert/strict');
 const up = 'codex live: unexpected status 404 Not Found, url: https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas';
-for (const m of ['502: {"detail":"' + up + '"}', up]) assert.equal(backendHint(m), m);
+for (const m of ['502: {"detail":"' + up + '"}', up]) { const out = backendHint(m); assert.ok(out.endsWith(m)); assert.match(out, /plan/); assert.doesNotMatch(out, /backend is not loaded/); }
 for (const m of ['Method Not Allowed', 'Not Found', '405: {"detail":"Method Not Allowed"}', '404: {"detail":"Not Found"}', 'HTTP 405 Method Not Allowed']) {
   const out = backendHint(m); assert.notEqual(out, m); assert.match(out, /backend/i); assert.doesNotMatch(out, /plugins enable/);
 }

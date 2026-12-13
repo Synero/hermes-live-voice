@@ -123,6 +123,7 @@ const EN = LANGUAGE === 'en'
 const DE = {
   'Weekly': 'Woche',
   'Tap to enable audio': 'Tippen, um Audio zu aktivieren',
+  'ChatGPT refused the voice call (404): the plan of the signed-in account probably does not include Live Voice. Details: ': 'ChatGPT hat den Sprachanruf abgelehnt (404): Der Tarif des angemeldeten Kontos enthält Live Voice wahrscheinlich nicht. Details: ',
   'This bot does not have Live Voice enabled in its Hermes profile. Enable it there (HERMES_HOME=~/.hermes/profiles/<bot> hermes plugins install hermes-live-voice && hermes plugins enable talk-desktop) or pick another bot.': 'Für diesen Bot ist Live Voice in seinem Hermes-Profil nicht aktiviert. Aktiviere es dort (HERMES_HOME=~/.hermes/profiles/<bot> hermes plugins install hermes-live-voice && hermes plugins enable talk-desktop) oder wähle einen anderen Bot.',
   'Without Live Voice in their profile (hidden): ': 'Ohne Live Voice im Profil (ausgeblendet): ',
   'The language label describes the voice’s regional focus, not its only supported language.': 'Die Sprachangabe beschreibt die regionale Ausrichtung der Stimme, nicht ihre einzige unterstützte Sprache.',
@@ -206,6 +207,12 @@ const backendHint = (msg) => {
   if (hit) {
     return tr('El backend de Live Voice no está cargado en el dashboard de Hermes. Reinicia el dashboard (o el servicio que lo corre) y revisa que talk-desktop esté habilitado; si sigue igual, busca "talk-desktop" en el log del dashboard.',
       'The Live Voice backend is not loaded in the Hermes dashboard. Restart the dashboard (or the service running it) and check that talk-desktop is enabled; if it persists, search the dashboard log for "talk-desktop".')
+  }
+  if (/\b404\b/.test(m) && /\/codex\/realtime\/calls/.test(m)) {
+    // ChatGPT itself answered 404 for the realtime endpoint: the backend is fine,
+    // the signed-in plan has no Live Voice lane (seen on the Free plan, #22).
+    return tr('ChatGPT rechazó la llamada de voz (404): es probable que el plan de la cuenta con que iniciaste sesión no incluya Live Voice. Detalle: ',
+      'ChatGPT refused the voice call (404): the plan of the signed-in account probably does not include Live Voice. Details: ') + m
   }
   return m
 }
