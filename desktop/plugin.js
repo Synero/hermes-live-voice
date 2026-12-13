@@ -1188,7 +1188,7 @@ function ConfigForm({ ctx, dense = false }) {
   useEffect(() => { ctx.storage.set(KEY_CHAT, chatWork ? '1' : '0') }, [chatWork])
   useEffect(() => { ctx.storage.set(KEY_ENGINE, engine) }, [engine])
   const runPreview = async () => {
-    if (bus.live) { try { sdk.host && sdk.host.notifyError && sdk.host.notifyError(tr('Colgá la llamada activa antes de probar voces.', 'Hang up the active call before testing voices.'), 'Live Voice') } catch {} return }
+    if (bus.live) { try { sdk.host && sdk.host.notifyError && sdk.host.notifyError(tr('Cuelga la llamada activa antes de probar voces.', 'Hang up the active call before testing voices.'), 'Live Voice') } catch {} return }
     if (pvVoice.state === 'load') return
     const eng = engine || 'codex'
     const v = effVoiceFor(eng, voice)
