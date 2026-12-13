@@ -1,0 +1,54 @@
+name: Bug report
+description: Something does not work as described in the README.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. Include the banner text or a log excerpt.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Start a call with ...
+        2. Say ...
+        3. ...
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin version or commit
+      placeholder: 0.3.0
+    validations:
+      required: true
+  - type: input
+    id: hermes
+    attributes:
+      label: Hermes version and codex --version
+      placeholder: Hermes 1.0.3, codex-cli 0.163.0
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Setup
+      options:
+        - Desktop app and backend on the same machine
+        - Desktop app on one machine, backend on a server
+        - Other (explain above)
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Voice engine
+      options:
+        - Codex Live-1 (ChatGPT subscription)
+        - gpt-realtime
+        - Not sure
+  - type: markdown
+    attributes:
+      value: Remove tokens, account ids and personal data from anything you paste.

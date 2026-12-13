@@ -9,7 +9,7 @@ for the voice lane.
 
 [![CI](https://github.com/Synero/hermes-live-voice/actions/workflows/ci.yml/badge.svg)](https://github.com/Synero/hermes-live-voice/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.2.7-informational)](plugin.yaml)
+[![Version](https://img.shields.io/badge/version-0.3.0-informational)](plugin.yaml)
 [![Status: preview](https://img.shields.io/badge/status-preview-orange)](#status--roadmap)
 
 [![Live Voice demo: a spoken request is delegated to the open chat and the answer is read back](docs/media/live-voice-demo.gif)](docs/media/live-voice-demo.mp4)
@@ -24,12 +24,14 @@ for the voice lane.
 - [Requirements](#requirements)
 - [Install](#install)
 - [First run](#first-run)
+- [Using a call](#using-a-call)
 - [Configuration](#configuration)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Status & roadmap](#status--roadmap)
 - [Changelog](#changelog)
 - [Tests](#tests)
+- [Contributing](#contributing)
 - [Credits](#credits)
 - [License](#license)
 
@@ -56,7 +58,7 @@ for the voice lane.
 
 ## Requirements
 
-- **Hermes Agent** (backend) and **Hermes Desktop** (app).
+- **Hermes Agent** 0.21.7 or later (backend) and **Hermes Desktop** (app).
 - **`codex` CLI ≥ 0.154**, logged in with a ChatGPT plan (`codex login` — device auth).
 - Python 3.11+ for the backend half.
 
@@ -103,6 +105,25 @@ The desktop app discovers the desktop half from the plugin folder
 2. Open the gear ⚙ for settings: **Bot → Voice engine → Voice → Audio**.
 3. If this is a fresh machine: sign in to Codex first (`codex login`) or use the in-panel session flow.
 
+## Using a call
+
+- **Interrupting.** Talk over the voice to cut it off. The plugin detects this on your machine:
+  once the bot has been speaking for about 0.6 s and your mic level passes a fixed threshold, it
+  stops playback, writes "interrupted — I am listening" in the transcript and cancels the voice
+  turn. A task already running in your chat keeps running. A muted mic never interrupts. If the
+  reply keeps playing and that line never appears, your mic level stays under the threshold: move
+  closer to the mic or raise its input gain.
+- **Which chat gets a task.** A task goes to the chat that is focused when it is **sent**, not
+  when you said it. One task runs at a time. A request made while a task runs waits for it, only
+  the newest waiting request is kept, and it is sent to whichever chat is focused when the running
+  task ends. Until that changes, keep one chat per call, or wait for the result before you switch
+  chats.
+- **Results.** A result is read back in the same call even if you have switched chats since: the
+  plugin listens to the chat the task went to. Results are spoken one at a time, as tasks finish.
+  The voice keeps one conversation for the whole call, so it hears every result of that call,
+  without a chat label. A task that takes longer than 4 minutes keeps running, and its answer
+  stays in the chat.
+
 ## Configuration
 
 `settings.json` is stored next to the installed backend plugin
@@ -112,6 +133,10 @@ The desktop app discovers the desktop half from the plugin folder
 |---|---|---|---|
 | `codexAgentModel` | a ChatGPT-valid Codex model slug (e.g. `gpt-5.6-sol`) | *(unset)* | Model forced for the delegated **server agent** thread. Needed only when the machine's default Codex model is not ChatGPT-valid (e.g. a custom provider proxy). |
 | `delegation` | `client` · `server` | `client` | Who runs voice-delegated tasks. **`client`** = the tasks run in your focused Hermes chat (your config/providers — recommended, nothing is sent to the ChatGPT lane). **`server`** = tasks run in a Codex agent thread on the backend (advanced/opt-in). |
+
+Named profiles (bots) are discovered under the Hermes root's `profiles/` directory:
+`~/.hermes/profiles/` by default, or under a custom `HERMES_HOME`. When `HERMES_HOME` points to a
+profile inside `profiles/`, its sibling profiles stay available.
 
 ## Troubleshooting
 
@@ -137,6 +162,15 @@ First-run gotchas:
   `HERMES_HOME=~/.hermes/profiles/<bot> hermes plugins install hermes-live-voice` and
   `HERMES_HOME=~/.hermes/profiles/<bot> hermes plugins enable talk-desktop`. Bots without it
   are left out of the Bot picker and listed under it as hidden.
+- **"ChatGPT refused the voice call (404)"?** ChatGPT answered 404 on its realtime endpoint
+  (`/codex/realtime/calls`). The backend is fine; the plan of the signed-in ChatGPT account
+  most likely has no Live Voice (reported on the Free plan in
+  [#22](https://github.com/Synero/hermes-live-voice/issues/22)). Sign in with a plan that
+  includes it.
+- **`token_revoked` after signing in again?** Start a new call. Since 0.3.0 the plugin restarts
+  its `codex app-server` when the Codex login changes; older versions kept the stale login
+  until that process was stopped by hand
+  ([#28](https://github.com/Synero/hermes-live-voice/issues/28)).
 - **Persona too generic?** The voice reads the focused bot's `SOUL.md`. No bot focused →
   it uses your Hermes default identity.
 
@@ -175,7 +209,7 @@ Full engineering recipe, protocol tables and gotchas:
 
 ## Status & roadmap
 
-⚠️ **Preview (0.2.x).** The backend resolves its voice plumbing at import time in this order: the
+⚠️ **Preview (0.x).** The backend resolves its voice plumbing at import time in this order: the
 full [`hermes-talk`](https://github.com/TheSmokeDev/hermes-talk) plugin when it is installed (richer
 — native voice tools, run steering, cascade modes), otherwise the MIT-licensed fallback bundled in
 `dashboard/talk_vendor/`, so a fresh install with no other plugin mounts correctly (covered by a
@@ -184,20 +218,10 @@ are the Hermes dashboard's own (`fastapi`, `httpx`); the desktop half has no bui
 Live Voice implementation and the protocol documentation are included here for reference and
 integration work.
 
-Named profiles are discovered under the Hermes root's `profiles/` directory:
-`~/.hermes/profiles/` by default, or under a custom `HERMES_HOME`. When
-`HERMES_HOME` points to a profile in `profiles/`, its sibling profiles remain
-available.
-
 ## Changelog
 
-- **0.2.7** — Bot picker and error banner fixes reported by @guruor. A Codex upstream error that merely quotes a 404 is shown as-is instead of "backend not loaded" ([#22](https://github.com/Synero/hermes-live-voice/issues/22)). Bots whose profile does not enable `talk-desktop` are hidden from the picker (and listed as hidden), auto mode falls back to the main bot for them, and "Plugin not found" explains the per-profile fix ([#23](https://github.com/Synero/hermes-live-voice/issues/23)). A bot picked by hand now stays picked across window switches and reloads; auto mode still follows the focused window ([#24](https://github.com/Synero/hermes-live-voice/issues/24)).
-- **0.2.6** — the plugin no longer holds, refreshes or rewrites a Codex token ([#20](https://github.com/Synero/hermes-live-voice/issues/20)). On the ChatGPT-subscription lane Hermes signs the Realtime client-secret request itself (`credentialed_provider_request`, NousResearch/hermes-agent#136117) with its own locked refresh, the plan usage panel reads Hermes's read-only `fetch_account_usage`, and "Sign out" no longer deletes `~/.codex/auth.json` (it points at `hermes auth logout openai-codex`). The bundled `talk_auth` is pinned in-process so an installed `hermes-talk` cannot add a second refresher. `plugin.yaml` now declares `requires_auth: [openai-codex]` and needs Hermes `>=0.21.7`. API-key lanes and the gpt-live-1 app-server lane are unchanged. **Why it matters:** Codex refresh tokens are single-use, so two refreshers racing signed users out of Hermes and the Codex CLI.
-- **0.2.5** — no bot name is hardcoded any more: when no bot profile is chosen the voice identity uses the host `agent.name` from config, falling back to "Hermes" ([#16](https://github.com/Synero/hermes-live-voice/pull/16)); the "[voice] reply briefly" note no longer shows up inside the chat bubble on hosts that support the voice-live surface, it only reaches the model ([#17](https://github.com/Synero/hermes-live-voice/pull/17)); README now has a real demo recording and screenshots ([#18](https://github.com/Synero/hermes-live-voice/pull/18)).
-- **0.2.2** — identity and language polish, on top of community fixes by [@tillstriegel](https://github.com/tillstriegel) ([#4](https://github.com/Synero/hermes-live-voice/pull/4)): the voice identity prompt no longer hardcodes the owner's name, the model-facing voice context follows the session language (es/en), and — fixed here — the delegated-thread recovery path now keeps that language instead of silently recreating the thread in the fallback while the previous run was in the other language. Also: the transcript's user label is localized ("Tú"/"You") rather than a hardcoded name, and the identity docstring no longer lists private bot names. **Why it matters:** the plugin runs on other people's machines, so no installer should ever see someone else's name in the prompt or in the UI.
-- **0.2.1** — audit fixes: the backend now imports its **bundled** `talk_vendor` fallback on fresh installs (previously it needed `hermes-talk` installed); a concurrent `/session` pair no longer deadlocks the event loop; app-server RPC correlation survives reader-buffer pruning; `/codexlive/interrupt` runs off the event loop; `CODEX_HOME` is honored consistently across login/backup/logout; when an older app-server drops `clientManagedHandoffs` the response now carries `droppedFields`/`handoffDegraded`/`warning` and the desktop shows a notice instead of failing silently; the desktop interrupt call sends a plain object body (no double-encoding) and a muted mic can no longer be un-muted by barge-in.
-- **0.2.0** — call controls (mute button, hover states) + delegation hardening: voice-side delegation policy, TTS-friendly reply note, filler filter, task queue, and neutralized background thread turns (the Codex plan no longer pays for invisible tool work).
-- **0.1.0** — initial public preview.
+See [CHANGELOG.md](CHANGELOG.md). Releases with notes:
+[GitHub Releases](https://github.com/Synero/hermes-live-voice/releases).
 
 ## Tests
 
@@ -205,10 +229,16 @@ available.
 python -m pytest -q
 ```
 
-Regression tests for the audit findings in issue #1 (no network, no `codex` binary, no OpenAI
-calls — stdlib + pytest only). CI additionally verifies the bundled fallback imports on a
+The suite needs `pytest`, `fastapi`, `pyyaml`, `httpx` and Node.js. It runs offline: no network,
+no `codex` binary, no OpenAI calls, no credentials. CI runs it on Python 3.11 and 3.12 and additionally verifies the bundled fallback imports on a
 clean environment (empty `HOME`, no site-packages), compiles the backend, syntax-checks the
 desktop half and runs the ESM load harness.
+
+## Contributing
+
+Bug reports, questions and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Security problems go through private reporting, never a public issue: see
+[SECURITY.md](SECURITY.md).
 
 ## Credits
 
@@ -220,7 +250,8 @@ run steering, cascade modes); the bundled fallback keeps fresh installs
 self-contained.
 
 Thanks to **[@whyyagswhy](https://github.com/whyyagswhy)** for the external audit
-and the reproduction script behind the 0.2.1 fixes.
+and the reproduction script behind the 0.2.1 fixes, and to everyone who reported a bug or
+sent a fix; each one is credited in the [changelog](CHANGELOG.md).
 
 ## License
 

@@ -1,0 +1,16 @@
+name: Question
+description: How something is meant to work, or how to set it up.
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What you are trying to do, and what you have tried. Check the README's "Using a call" and "Troubleshooting" sections first.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Plugin, Hermes and codex versions
+      placeholder: plugin 0.3.0, Hermes 1.0.3, codex-cli 0.163.0
