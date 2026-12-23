@@ -131,8 +131,14 @@ The desktop app discovers the desktop half from the plugin folder
 
 | key | values | default | meaning |
 |---|---|---|---|
+| `answerLanguage` | `de` · `es` · `en`, or a regional variant such as `de-AT` or `es_CL` | *(unset)* | Starting language for voice instructions, policies, localized tool messages and Codex threads, independently of the desktop language. |
 | `codexAgentModel` | a ChatGPT-valid Codex model slug (e.g. `gpt-5.6-sol`) | *(unset)* | Model forced for the delegated **server agent** thread. Needed only when the machine's default Codex model is not ChatGPT-valid (e.g. a custom provider proxy). |
 | `delegation` | `client` · `server` | `client` | Who runs voice-delegated tasks. **`client`** = the tasks run in your focused Hermes chat (your config/providers — recommended, nothing is sent to the ChatGPT lane). **`server`** = tasks run in a Codex agent thread on the backend (advanced/opt-in). |
+
+`TALK_ANSWER_LANGUAGE` takes precedence over `answerLanguage`, just as
+`TALK_CODEX_AGENT_MODEL` does over `codexAgentModel`. This setting selects the starting model
+context only: the voice still answers in the language the user speaks. Missing, blank or unknown
+values preserve the request language, and a custom `language_directive.txt` still takes precedence.
 
 Named profiles (bots) are discovered under the Hermes root's `profiles/` directory:
 `~/.hermes/profiles/` by default, or under a custom `HERMES_HOME`. When `HERMES_HOME` points to a

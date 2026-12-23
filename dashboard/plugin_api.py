@@ -643,6 +643,7 @@ if router is not None:
         if profile and _profile_home(profile) is None:
             raise HTTPException(status_code=400, detail=f"perfil '{profile}' no existe")
         voice = _resolve_voice(body.get("voice"))
+        language = _answer_language(body.get("language"))
 
         def _do():
             # Serializar mints con identity override: el patch de get_hermes_home es
@@ -656,10 +657,10 @@ if router is not None:
                     orig = talk_config.get_hermes_home
                     talk_config.get_hermes_home = lambda: _profile_home(profile)
                     try:
-                        return _mint_for(profile, voice, allow_chat, body.get("language"))
+                        return _mint_for(profile, voice, allow_chat, language)
                     finally:
                         talk_config.get_hermes_home = orig
-                return _mint_for(None, voice, allow_chat, body.get("language"))
+                return _mint_for(None, voice, allow_chat, language)
 
         descriptor, auth = await asyncio.to_thread(_do)
         return {
@@ -769,7 +770,7 @@ if router is not None:
             body = await request.json()
         except Exception:  # noqa: BLE001
             body = {}
-        language = _normalize_language(body.get("language"))
+        language = _normalize_language(_answer_language(body.get("language")))
         name = str(body.get("name") or "").strip()
         arguments = body.get("arguments")
         if not isinstance(arguments, dict):
@@ -1081,6 +1082,15 @@ def _agent_model() -> str | None:
     return v or None
 
 
+def _answer_language(language: str | None) -> str | None:
+    """Override the request's starting language; preserve it when unset or unknown."""
+    configured = os.environ.get("TALK_ANSWER_LANGUAGE") or str(
+        _talk_settings().get("answerLanguage") or ""
+    )
+    value = configured.strip().lower().replace("_", "-").split("-", 1)[0]
+    return value if value in {"de", "es", "en"} else language
+
+
 def _cl_thread_ensure(language: str = "en") -> str:
     language = _normalize_language(language)
     want = _agent_model()
@@ -1249,10 +1259,11 @@ if router is not None:
         offer = str(body.get("offer") or "")
         if not offer:
             raise HTTPException(status_code=400, detail="falta el SDP offer")
+        language = _answer_language(body.get("language"))
 
         def _do():
             with _CL_LOCK:
-                return _codexlive_start(profile, voice, offer, body.get("language"))
+                return _codexlive_start(profile, voice, offer, language)
 
         try:
             result = await asyncio.to_thread(_do)
