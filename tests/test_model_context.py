@@ -2,6 +2,8 @@
 import ast
 import asyncio
 import importlib.util
+import json
+import os
 import subprocess
 from types import SimpleNamespace
 
@@ -14,6 +16,7 @@ from test_plugin_api import PLUGIN_API, REPO, VENDOR, load_unit
 @pytest.mark.parametrize('language', ['en', 'es'])
 def test_tool_adapter_signature_compatibility(localized, language):
     ns = load_unit(PLUGIN_API, 'run_tool')
+    ns['_answer_language'] = lambda language: language
     calls = []
 
     def legacy(name, arguments):
@@ -56,6 +59,65 @@ def vendor_module(name):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def answer_language_resolver(tmp_path):
+    settings = load_unit(PLUGIN_API, '_talk_settings')
+    settings['_PLUGIN_ROOT'] = tmp_path
+    ns = load_unit(PLUGIN_API, '_answer_language')
+    ns.update(os=os, _talk_settings=settings['_talk_settings'])
+    return ns['_answer_language']
+
+
+@pytest.mark.parametrize(('configured', 'request_language', 'expected'), [
+    ('de', 'en', 'de'),
+    ('de-AT', 'en', 'de'),
+    ('es_CL', 'en', 'es'),
+    ('en-US', 'de', 'en'),
+    (None, 'es', 'es'),
+    ('', 'de', 'de'),
+    ('   ', 'es', 'es'),
+    ('fr-FR', 'de', 'de'),
+])
+def test_answer_language_settings(tmp_path, monkeypatch, configured, request_language, expected):
+    monkeypatch.delenv('TALK_ANSWER_LANGUAGE', raising=False)
+    if configured is not None:
+        (tmp_path / 'settings.json').write_text(
+            json.dumps({'answerLanguage': configured}), encoding='utf-8')
+    assert answer_language_resolver(tmp_path)(request_language) == expected
+
+
+def test_answer_language_environment_precedes_settings(tmp_path, monkeypatch):
+    (tmp_path / 'settings.json').write_text(
+        json.dumps({'answerLanguage': 'es_CL'}), encoding='utf-8')
+    resolve = answer_language_resolver(tmp_path)
+    monkeypatch.setenv('TALK_ANSWER_LANGUAGE', 'de-AT')
+    assert resolve('en') == 'de'
+    monkeypatch.setenv('TALK_ANSWER_LANGUAGE', '')
+    assert resolve('en') == 'es'
+
+
+def test_tool_route_uses_answer_language_override(tmp_path, monkeypatch):
+    monkeypatch.delenv('TALK_ANSWER_LANGUAGE', raising=False)
+    (tmp_path / 'settings.json').write_text(
+        json.dumps({'answerLanguage': 'de-AT'}), encoding='utf-8')
+    ns = load_unit(PLUGIN_API, 'run_tool')
+    ns['_answer_language'] = answer_language_resolver(tmp_path)
+    calls = []
+
+    def execute(name, arguments, language):
+        calls.append((name, arguments, language))
+        return 'Original tool output'
+
+    ns['talk_tools'] = SimpleNamespace(
+        execute_talk_tool=execute, TalkToolError=ValueError, SUPPORTS_LANGUAGE=True)
+
+    class Request:
+        async def json(self):
+            return {'name': 'example', 'arguments': {}, 'language': 'en'}
+
+    assert asyncio.run(ns['run_tool'](Request()))['output'] == 'Original tool output'
+    assert calls == [('example', {}, 'de')]
 
 
 @pytest.mark.parametrize('language', ['es', 'en'])
@@ -157,6 +219,7 @@ def test_codex_start_sends_localized_delegation_instructions(mode, language):
 @pytest.mark.parametrize('language', [None, 'es', 'en', 'de'])
 def test_tool_timeout_and_dynamic_output(language):
     ns = load_unit(PLUGIN_API, 'run_tool')
+    ns['_answer_language'] = lambda language: language
     output = 'Resultado original en español.'
 
     async def wait_for(*args, **kwargs):
@@ -299,6 +362,7 @@ def test_session_routes_keep_request_language_isolated(route):
         calls.append(language)
         return {'language': language}
     ns.update(_MINT_LOCK=threading.Lock(), _CL_LOCK=threading.Lock(),
+              _answer_language=lambda language: language,
               _resolve_voice=lambda value: 'marin', _mint_for=mint, _codexlive_start=start, _host_bot_name=lambda: 'Hermes')
     class Request:
         def __init__(self, language):
@@ -310,6 +374,37 @@ def test_session_routes_keep_request_language_isolated(route):
     results = asyncio.run(run())
     assert [r['language'] for r in results] == ['en', 'es', None]
     assert sorted(str(v) for v in calls) == ['None', 'en', 'es']
+
+
+@pytest.mark.parametrize('route', ['create_session', 'codexlive_session'])
+def test_session_routes_use_answer_language_override(route, tmp_path, monkeypatch):
+    import threading
+    monkeypatch.delenv('TALK_ANSWER_LANGUAGE', raising=False)
+    (tmp_path / 'settings.json').write_text(
+        json.dumps({'answerLanguage': 'de-AT'}), encoding='utf-8')
+    ns = load_unit(PLUGIN_API, route)
+    calls = []
+
+    def mint(profile, voice, allow_chat, language):
+        calls.append(language)
+        return SimpleNamespace(to_wire=lambda: {'language': language}), SimpleNamespace(source='stub')
+
+    def start(profile, voice, offer, language):
+        calls.append(language)
+        return {'language': language}
+
+    ns.update(_MINT_LOCK=threading.Lock(), _CL_LOCK=threading.Lock(),
+              _answer_language=answer_language_resolver(tmp_path),
+              _resolve_voice=lambda value: 'marin', _mint_for=mint,
+              _codexlive_start=start, _host_bot_name=lambda: 'Hermes')
+
+    class Request:
+        async def json(self):
+            return {'offer': 'stub', 'language': 'en'}
+
+    result = asyncio.run(ns[route](Request()))
+    assert result['language'] == 'de'
+    assert calls == ['de']
 
 
 def test_codex_thread_reuse_includes_language():
@@ -338,6 +433,16 @@ def test_german_directive_and_voice_policy_are_localized(tmp_path):
     custom = '  Meine Spracheinstellung bleibt exakt.\n'
     ns['_DIRECTIVE_PATH'].write_text(custom)
     assert ns['_language_directive']('de') == '\n\n' + custom
+
+
+def test_answer_language_preserves_custom_directive(tmp_path, monkeypatch):
+    monkeypatch.setenv('TALK_ANSWER_LANGUAGE', 'de-AT')
+    language = answer_language_resolver(tmp_path)('en')
+    ns = load_unit(PLUGIN_API, '_language_directive')
+    ns.update(constants(), _DIRECTIVE_PATH=tmp_path / 'directive.txt')
+    custom = '  Meine Spracheinstellung bleibt exakt.\n'
+    ns['_DIRECTIVE_PATH'].write_text(custom)
+    assert ns['_language_directive'](language) == '\n\n' + custom
 
 
 @pytest.mark.parametrize(('language', 'expected'), [
@@ -414,6 +519,7 @@ assert.deepEqual(VOICES, ['marin', 'cedar', 'alloy', 'echo', 'shimmer', 'verse',
 @pytest.mark.parametrize('language', [None, 'es', 'en', 'de'])
 def test_tool_route_localizes_unavailable_error(language):
     ns = load_unit(PLUGIN_API, 'run_tool')
+    ns['_answer_language'] = lambda language: language
     class HTTPException(Exception):
         def __init__(self, status_code, detail):
             self.detail = detail

@@ -3,6 +3,15 @@
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org/);
 while the plugin is in preview (0.x), a minor version can change behavior.
 
+## Unreleased
+
+### Added
+
+- Optional `TALK_ANSWER_LANGUAGE` / `answerLanguage` starting-language override, including regional
+  variants, for voice instructions, policies, localized tool messages and Codex threads. Request-language
+  behavior remains the fallback, and custom language directives still take precedence
+  ([#36](https://github.com/Synero/hermes-live-voice/issues/36)).
+
 ## 0.3.0
 
 ### Added

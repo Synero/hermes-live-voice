@@ -183,6 +183,7 @@ def test_named_profile_session_validation_and_mint(tmp_path):
     home_ns.update(re=re, _PROFILES_ROOT=profile_root)
     config = SimpleNamespace(get_hermes_home=lambda: tmp_path)
     ns = load_unit(PLUGIN_API, "create_session")
+    ns["_answer_language"] = lambda language: language
     ns.update(
         _MINT_LOCK=threading.Lock(),
         _resolve_voice=lambda _: "marin",
@@ -224,6 +225,7 @@ def test_create_session_concurrent_mints_do_not_deadlock():
     thread, so the first can never be resumed to release it.
     """
     ns = load_unit(PLUGIN_API, "create_session")
+    ns["_answer_language"] = lambda language: language
     ns.update(
         _MINT_LOCK=threading.Lock(),
         _resolve_voice=lambda _: "marin",
